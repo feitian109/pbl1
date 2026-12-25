@@ -45,3 +45,27 @@ fg %1
 | T11–T12 | 退出清理运行和暂停作业、文件描述符检查、EOF 清理 |
 
 T08 不直接观测子进程的退出码；T10 检查当前版本有无残留，不替代安全版和无保护版的竞态对照实验。
+
+## 作业登记竞态实验
+
+```sh
+make experiment
+# 自定义轮数、每轮作业数和登记前延迟（微秒）
+make experiment EXPERIMENT_ARGS='--rounds 30 --jobs 32 --delays 0 100 500 1000'
+```
+
+`make experiment-bins` 从相同源码构建 `build/tsh-safe` 和 `build/tsh-unsafe`，不覆盖 `./tsh`。
+后者仅用于实验：在后台作业 fork 至登记期间解除 SIGCHLD 屏蔽；两版均保留相同的 waitpid 循环。
+两组在父进程建立进程组后、写入作业表前施加同样的延迟。0 表示不插入延迟。
+
+默认每个条件独立启动 30 次 Shell，每次提交 16 个 `/bin/true &`，逐轮交替两版的执行顺序。
+每轮最多 127 个作业，预留一个槽位验证 Shell 能继续执行命令。脚本按以下顺序核查：
+
+1. 收齐每个作业的 JID 和 PID，保持 stdin 打开，在 `/proc/<pid>/task/<pid>/children` 为空后查询 `jobs`。
+2. 将残留条目的 PID 与处理函数中 waitpid 已回收、但当时查不到作业的 PID（`early-reap`）逐个核对。处理函数只写标量，日志由主流程输出。
+3. 执行 `/bin/echo alive` 并正常退出。超时、证据不一致或保护版出现残留会使实验失败。
+
+每次运行写入 `experiments/results/<时间戳>/`，包含 `environment.txt`、逐轮日志与 `runs.csv`。
+结果目录不纳入 Git，也不会被 `make clean` 删除；交付时请单独保存所引用的完整目录。
+幽灵作业比例按残留条目数除以提交数计算，异常轮次则按至少出现一个残留的轮次计数。
+人工延迟只用于放大竞态窗口，不能据此估算正常运行时的发生概率。

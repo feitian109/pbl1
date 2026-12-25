@@ -15,6 +15,18 @@ build/%.o: src/%.cpp
 
 -include $(OBJECTS:.o=.d)
 
+.PHONY: experiment experiment-bins
+experiment-bins: build/tsh-safe build/tsh-unsafe
+
+build/tsh-safe: PROTECTED := 1
+build/tsh-unsafe: PROTECTED := 0
+build/tsh-safe build/tsh-unsafe: src/jobs.cpp src/jobs.hpp build/main.o Makefile
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DTSH_RACE_PROTECTED=$(PROTECTED) \
+		src/jobs.cpp build/main.o $(LDFLAGS) $(LDLIBS) -o $@
+
+experiment: experiment-bins
+	python3 experiments/run.py $(EXPERIMENT_ARGS)
+
 test: tsh
 	@mkdir -p build
 	@python3 tests/acceptance.py >build/acceptance.log 2>&1; \

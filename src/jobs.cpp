@@ -5,6 +5,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -23,6 +24,22 @@ struct Process {
 Process processes[capacity]{};
 std::string commands[capacity];
 sigset_t managed;
+
+#ifdef TSH_RACE_PROTECTED
+sigset_t childSignal;
+long delayUs = 0;
+volatile sig_atomic_t earlyPids[capacity]{};
+volatile sig_atomic_t earlyCount = 0;
+
+void delayRegistration() {
+    if (!delayUs)
+        return;
+    timespec remaining{0, delayUs * 1000};
+    // SIGCHLD can interrupt the unsafe version. Finish the same requested delay.
+    while (nanosleep(&remaining, &remaining) < 0 && errno == EINTR) {
+    }
+}
+#endif
 
 void check(int result, const char* operation) {
     if (result == -1) {
@@ -54,17 +71,25 @@ void handleSignal(int signal) {
                 continue;
             if (pid <= 0)
                 break;
-            for (auto& job : processes) {
-                if (job.pid != pid)
-                    continue;
+            int index = 0;
+            while (index < capacity && processes[index].pid != pid)
+                ++index;
+            if (index < capacity) {
+                auto& job = processes[index];
                 if (WIFEXITED(status) || WIFSIGNALED(status))
                     job.pid = 0;
                 else if (WIFSTOPPED(status))
                     job.state = Stopped;
                 else if (WIFCONTINUED(status) && job.state == Stopped)
                     job.state = Background;
-                break;
             }
+#ifdef TSH_RACE_PROTECTED
+            else if ((WIFEXITED(status) || WIFSIGNALED(status)) && earlyCount < capacity) {
+                // Only scalar stores inside the handler. Print later with signals blocked.
+                earlyPids[earlyCount] = pid;
+                earlyCount = earlyCount + 1;
+            }
+#endif
         }
     } else {
         for (const auto& job : processes) {
@@ -111,6 +136,18 @@ void waitForeground(int index, const SignalGuard& guard) {
 } // namespace
 
 void initialize() {
+#ifdef TSH_RACE_PROTECTED
+    sigemptyset(&childSignal);
+    sigaddset(&childSignal, SIGCHLD);
+    if (const char* value = std::getenv("TSH_DELAY_US")) {
+        char* end = nullptr;
+        delayUs = std::strtol(value, &end, 10);
+        if (end == value || *end || delayUs < 0 || delayUs >= 1000000) {
+            std::cerr << "Invalid TSH_DELAY_US\n";
+            std::exit(EXIT_FAILURE);
+        }
+    }
+#endif
     sigemptyset(&managed);
     for (int sig : {SIGINT, SIGTSTP, SIGCHLD})
         sigaddset(&managed, sig);
@@ -134,6 +171,11 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
         return;
     }
     commands[index] = command;
+#if defined(TSH_RACE_PROTECTED) && !TSH_RACE_PROTECTED
+    // Negative control: expose only background registration to SIGCHLD.
+    if (background)
+        check(sigprocmask(SIG_UNBLOCK, &childSignal, nullptr), "sigprocmask");
+#endif
     const pid_t pid = fork();
     if (pid < 0) {
         std::perror("fork");
@@ -144,8 +186,16 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
     // Both sides establish the group before the parent can forward a signal.
     if (setpgid(pid, pid) < 0 && errno != EACCES && errno != ESRCH)
         std::perror("setpgid");
+#ifdef TSH_RACE_PROTECTED
+    if (background)
+        delayRegistration();
+#endif
     processes[index].pid = pid;
     processes[index].state = background ? Background : Foreground;
+#if defined(TSH_RACE_PROTECTED) && !TSH_RACE_PROTECTED
+    if (background)
+        check(sigprocmask(SIG_BLOCK, &childSignal, nullptr), "sigprocmask");
+#endif
     if (background)
         std::cout << '[' << index + 1 << "] " << pid << std::endl;
     else
@@ -154,6 +204,10 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
 
 void list() {
     SignalGuard guard;
+#ifdef TSH_RACE_PROTECTED
+    for (int i = 0; i < earlyCount; ++i)
+        std::cout << "early-reap " << earlyPids[i] << '\n';
+#endif
     for (int i = 0; i < capacity; ++i) {
         if (processes[i].pid)
             show(i);
@@ -193,8 +247,14 @@ void resume(const std::string& target, bool background) {
 void shutdown() {
     SignalGuard guard;
     for (const auto& job : processes) {
-        if (job.pid)
-            kill(-job.pid, SIGKILL);
+        if (!job.pid)
+            continue;
+#ifdef TSH_RACE_PROTECTED
+        // A ghost PID may have been reused. Never signal a stale process group.
+        if (waitpid(job.pid, nullptr, WNOHANG) != 0)
+            continue;
+#endif
+        kill(-job.pid, SIGKILL);
     }
     while (waitpid(-1, nullptr, 0) > 0 || errno == EINTR) {
     }
