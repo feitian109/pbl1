@@ -174,6 +174,20 @@ class Shell(unittest.TestCase):
         self.assertEqual(self.command('/bin/echo alive'), 'alive\n')
         self.exit_shell(b'quit\n')
 
+        # Observe actual waitpid results, not just diagnostics or the shell's exit code.
+        subprocess.run(['make', '-s', 'build/tsh-observe'], check=True, timeout=60)
+        with tempfile.TemporaryDirectory() as directory:
+            blocked = Path(directory, 'blocked')
+            blocked.write_text('not executable\n')
+            blocked.chmod(0o600)
+            result = subprocess.run(
+                [Path('build/tsh-observe').resolve()], cwd=directory,
+                input=b'./missing\n./blocked\n/bin/true\nquit\n',
+                capture_output=True, timeout=5, check=True,
+            )
+            self.assertEqual(list(result.stdout), [127, 126, 0], result.stderr)
+            print(f'T08 waitpid: missing, non-executable, true = {list(result.stdout)}')
+
     def test_T09_idle_reaping(self):
         child = self.sleep_job()
         os.kill(child, signal.SIGTERM)

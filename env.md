@@ -21,6 +21,7 @@ make clean && make
 make test
 ```
 
+T08 的测试专用程序需要支持 `--wrap=waitpid` 的链接器（如 GNU ld），无需额外 Python 包。
 测试需能分配伪终端，并读取当前用户子进程的 `/proc/<pid>/task/<pid>/children`。
 在容器或权限受限环境中，先检查是否提供这些接口。无需 root 权限。
 

@@ -1,0 +1,18 @@
+test_T01_clean_build (__main__.Build.test_T01_clean_build) ... ok
+test_T02_startup_and_input (__main__.Shell.test_T02_startup_and_input) ... ok
+test_T03_foreground_wait (__main__.Shell.test_T03_foreground_wait) ... ok
+test_T04_background (__main__.Shell.test_T04_background) ... ok
+test_T05_identity (__main__.Shell.test_T05_identity) ... ok
+test_T06_session_and_permissions (__main__.Shell.test_T06_session_and_permissions) ... ok
+test_T07_stop_resume_and_interrupt (__main__.Shell.test_T07_stop_resume_and_interrupt) ... ok
+test_T08_exec_failure_and_shell_exit_code (__main__.Shell.test_T08_exec_failure_and_shell_exit_code) ... ok
+test_T09_idle_reaping (__main__.Shell.test_T09_idle_reaping) ... ok
+test_T10_registration_30_batches (__main__.Shell.test_T10_registration_30_batches) ... ok
+test_T11_exit_cleanup (__main__.Shell.test_T11_exit_cleanup) ... ok
+test_T12_resource_cleanup (__main__.Shell.test_T12_resource_cleanup) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 2.815s
+
+OK
+T08 waitpid: missing, non-executable, true = [127, 126, 0]

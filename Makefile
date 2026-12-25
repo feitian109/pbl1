@@ -40,10 +40,17 @@ analyze-baseline:
 
 .PHONY: format format-check
 format:
-	clang-format -i $(SOURCES) $(HEADERS)
+	clang-format -i $(SOURCES) $(HEADERS) tests/observe_wait.cpp
 
 format-check:
-	clang-format --dry-run --Werror $(SOURCES) $(HEADERS)
+	clang-format --dry-run --Werror $(SOURCES) $(HEADERS) tests/observe_wait.cpp
+
+build/tsh-observe: $(OBJECTS) tests/observe_wait.cpp
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -Wl,--wrap=waitpid $^ $(LDLIBS) -o $@
+
+.PHONY: demo
+demo:
+	@python3 tests/demo.py
 
 test: tsh
 	@mkdir -p build

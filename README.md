@@ -33,7 +33,8 @@ fg %1
 
 | 命令 | 用途 |
 | --- | --- |
-| `make test` | 运行 T01–T12，保存 `build/acceptance.log` |
+| `make test` | 运行 T01–T12，保存 `build/acceptance.log`（[验收记录](tests/evidence/acceptance.log)） |
+| `make demo` | 在干净目录运行 P03 终端剧本（[演示记录](tests/evidence/demo.log)） |
 | `make experiment` | 构建两个实验版并重新采集竞态数据 |
 | `make analyze` | 绘制最新一次本地实验的图表 |
 | `make analyze-baseline` | 从仓库中的基准数据复绘并比对汇总表，无须运行实验 |

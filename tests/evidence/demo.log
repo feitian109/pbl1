@@ -1,0 +1,30 @@
+$ make
+g++ -D_POSIX_C_SOURCE=200809L -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -MMD -MP -c src/jobs.cpp -o build/jobs.o
+g++ -D_POSIX_C_SOURCE=200809L -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -MMD -MP -c src/main.cpp -o build/main.o
+g++ -D_POSIX_C_SOURCE=200809L -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -MMD -MP -c src/shell.cpp -o build/shell.o
+g++ -D_POSIX_C_SOURCE=200809L -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -MMD -MP -c src/signals.cpp -o build/signals.o
+g++  build/jobs.o build/main.o build/shell.o build/signals.o  -o tsh
+$ ./tsh
+tsh> /bin/echo A B
+A B
+tsh> /bin/sleep 2
+tsh> /bin/sleep 30 &
+[1] 72601
+tsh> jobs
+[1] 72601 Running  /bin/sleep 30 &
+tsh> fg %1
+/bin/sleep 30
+^Z
+[1] 72601 Stopped  /bin/sleep 30
+tsh> jobs
+[1] 72601 Stopped  /bin/sleep 30
+tsh> bg %1
+[1] 72601 Running  /bin/sleep 30 &
+tsh> fg %1
+/bin/sleep 30
+^C
+tsh> jobs
+tsh> /bin/echo alive
+alive
+tsh> exit
+PASS: /bin/sleep 2 elapsed = 2.002 s; shell exit = 0
