@@ -1,5 +1,5 @@
 /build/
 /tsh
 /experiments/results/
-/experiments/plot/.venv/
+/experiments/analysis/.venv/
 __pycache__/

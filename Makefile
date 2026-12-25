@@ -1,7 +1,10 @@
 CXX := g++
 CPPFLAGS := -D_POSIX_C_SOURCE=200809L
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion
-OBJECTS := build/main.o build/jobs.o
+SOURCES := $(wildcard src/*.cpp)
+HEADERS := $(wildcard src/*.hpp)
+OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES))
+ANALYZE := uv run --project experiments/analysis --locked python experiments/analysis/analyze.py
 
 .PHONY: all clean test
 all: tsh
@@ -9,26 +12,38 @@ all: tsh
 tsh: $(OBJECTS)
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-build/%.o: src/%.cpp
+build/%.o: src/%.cpp Makefile
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 -include $(OBJECTS:.o=.d)
 
-.PHONY: experiment experiment-bins analyze
+.PHONY: experiment experiment-bins analyze analyze-baseline
 experiment-bins: build/tsh-safe build/tsh-unsafe
 
 build/tsh-safe: PROTECTED := 1
 build/tsh-unsafe: PROTECTED := 0
-build/tsh-safe build/tsh-unsafe: src/jobs.cpp src/jobs.hpp build/main.o Makefile
+build/tsh-safe build/tsh-unsafe: $(SOURCES) $(HEADERS) Makefile
+	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DTSH_RACE_PROTECTED=$(PROTECTED) \
-		src/jobs.cpp build/main.o $(LDFLAGS) $(LDLIBS) -o $@
+		$(SOURCES) $(LDFLAGS) $(LDLIBS) -o $@
 
 experiment: experiment-bins
 	python3 experiments/run.py $(EXPERIMENT_ARGS)
 
 analyze:
-	uv run --project experiments/plot --locked python experiments/plot/analyze.py $(if $(RESULTS),"$(RESULTS)")
+	$(ANALYZE) $(if $(RESULTS),"$(RESULTS)")
+
+analyze-baseline:
+	$(ANALYZE) experiments/baseline --output-dir build/baseline
+	cmp experiments/baseline/summary.csv build/baseline/summary.csv
+
+.PHONY: format format-check
+format:
+	clang-format -i $(SOURCES) $(HEADERS)
+
+format-check:
+	clang-format --dry-run --Werror $(SOURCES) $(HEADERS)
 
 test: tsh
 	@mkdir -p build

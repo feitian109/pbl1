@@ -100,6 +100,7 @@ def render(rows, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path, nargs='?', help='experiment directory (default: latest)')
+    parser.add_argument('--output-dir', type=Path, help='write derived files outside the source data')
     args = parser.parse_args()
     directory = args.directory
     if directory is None:
@@ -111,12 +112,14 @@ def main():
         rows = summarize(directory / 'runs.csv')
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.error(str(error))
-    with (directory / 'summary.csv').open('w', newline='') as file:
+    output = args.output_dir or directory
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / 'summary.csv').open('w', newline='') as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys(), lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
-    render(rows, directory)
-    print(f'{directory}: summary.csv, registration-race.svg, registration-race.png')
+    render(rows, output)
+    print(f'{output}: summary.csv, registration-race.svg, registration-race.png')
 
 
 if __name__ == '__main__':

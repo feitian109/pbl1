@@ -1,4 +1,5 @@
 #include "jobs.hpp"
+#include "signals.hpp"
 
 #include <cerrno>
 #include <charconv>
@@ -23,10 +24,8 @@ struct Process {
 };
 Process processes[capacity]{};
 std::string commands[capacity];
-sigset_t managed;
 
 #ifdef TSH_RACE_PROTECTED
-sigset_t childSignal;
 long delayUs = 0;
 volatile sig_atomic_t earlyPids[capacity]{};
 volatile sig_atomic_t earlyCount = 0;
@@ -41,67 +40,6 @@ void delayRegistration() {
 }
 #endif
 
-void check(int result, const char* operation) {
-    if (result == -1) {
-        std::perror(operation);
-        std::exit(EXIT_FAILURE);
-    }
-}
-
-struct SignalGuard {
-    sigset_t previous;
-    SignalGuard() {
-        check(sigprocmask(SIG_BLOCK, &managed, &previous), "sigprocmask");
-    }
-    ~SignalGuard() {
-        check(sigprocmask(SIG_SETMASK, &previous, nullptr), "sigprocmask");
-    }
-    SignalGuard(const SignalGuard&) = delete;
-    SignalGuard& operator=(const SignalGuard&) = delete;
-};
-
-void handleSignal(int signal) {
-    const int saved = errno;
-    if (signal == SIGCHLD) {
-        // Standard signals can coalesce, so drain every available status.
-        for (;;) {
-            int status;
-            const pid_t pid = waitpid(-1, &status, WNOHANG | WUNTRACED | WCONTINUED);
-            if (pid < 0 && errno == EINTR)
-                continue;
-            if (pid <= 0)
-                break;
-            int index = 0;
-            while (index < capacity && processes[index].pid != pid)
-                ++index;
-            if (index < capacity) {
-                auto& job = processes[index];
-                if (WIFEXITED(status) || WIFSIGNALED(status))
-                    job.pid = 0;
-                else if (WIFSTOPPED(status))
-                    job.state = Stopped;
-                else if (WIFCONTINUED(status) && job.state == Stopped)
-                    job.state = Background;
-            }
-#ifdef TSH_RACE_PROTECTED
-            else if ((WIFEXITED(status) || WIFSIGNALED(status)) && earlyCount < capacity) {
-                // Only scalar stores inside the handler. Print later with signals blocked.
-                earlyPids[earlyCount] = pid;
-                earlyCount = earlyCount + 1;
-            }
-#endif
-        }
-    } else {
-        for (const auto& job : processes) {
-            if (job.pid && job.state == Foreground) {
-                kill(-job.pid, signal);
-                break;
-            }
-        }
-    }
-    errno = saved;
-}
-
 void show(int index) {
     const auto& job = processes[index];
     const bool stopped = job.state == Stopped;
@@ -109,7 +47,7 @@ void show(int index) {
               << commands[index] << (stopped ? "" : " &") << std::endl;
 }
 
-void waitForeground(int index, const SignalGuard& guard) {
+void waitForeground(int index, const signals::Guard& guard) {
     const auto& job = processes[index];
     // Atomically unblock and sleep: no gap between checking state and waiting.
     while (job.pid && job.state == Foreground)
@@ -137,8 +75,6 @@ void waitForeground(int index, const SignalGuard& guard) {
 
 void initialize() {
 #ifdef TSH_RACE_PROTECTED
-    sigemptyset(&childSignal);
-    sigaddset(&childSignal, SIGCHLD);
     if (const char* value = std::getenv("TSH_DELAY_US")) {
         char* end = nullptr;
         delayUs = std::strtol(value, &end, 10);
@@ -148,21 +84,42 @@ void initialize() {
         }
     }
 #endif
-    sigemptyset(&managed);
-    for (int sig : {SIGINT, SIGTSTP, SIGCHLD})
-        sigaddset(&managed, sig);
-    struct sigaction action{};
-    action.sa_mask = managed;
-    action.sa_handler = handleSignal;
-    action.sa_flags = SA_RESTART;
-    for (int sig : {SIGINT, SIGTSTP, SIGCHLD})
-        check(sigaction(sig, &action, nullptr), "sigaction");
-    check(sigprocmask(SIG_UNBLOCK, &managed, nullptr), "sigprocmask");
+    signals::initialize();
+}
+
+void recordStatus(pid_t pid, int status) noexcept {
+    int index = 0;
+    while (index < capacity && processes[index].pid != pid)
+        ++index;
+    if (index < capacity) {
+        auto& job = processes[index];
+        if (WIFEXITED(status) || WIFSIGNALED(status))
+            job.pid = 0;
+        else if (WIFSTOPPED(status))
+            job.state = Stopped;
+        else if (WIFCONTINUED(status) && job.state == Stopped)
+            job.state = Background;
+    }
+#ifdef TSH_RACE_PROTECTED
+    else if ((WIFEXITED(status) || WIFSIGNALED(status)) && earlyCount < capacity) {
+        // Only scalar stores inside the handler. Print later with signals blocked.
+        earlyPids[earlyCount] = pid;
+        earlyCount = earlyCount + 1;
+    }
+#endif
+}
+
+pid_t foregroundGroup() noexcept {
+    for (const auto& job : processes) {
+        if (job.pid && job.state == Foreground)
+            return job.pid;
+    }
+    return 0;
 }
 
 void launch(std::vector<char*>& argv, const std::string& command, bool background) {
     // Block before fork: even a child exiting immediately must be registered first.
-    SignalGuard guard;
+    signals::Guard guard;
     int index = 0;
     while (index < capacity && processes[index].pid)
         ++index;
@@ -174,7 +131,7 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
 #if defined(TSH_RACE_PROTECTED) && !TSH_RACE_PROTECTED
     // Negative control: expose only background registration to SIGCHLD.
     if (background)
-        check(sigprocmask(SIG_UNBLOCK, &childSignal, nullptr), "sigprocmask");
+        signals::setChildMask(SIG_UNBLOCK);
 #endif
     const pid_t pid = fork();
     if (pid < 0) {
@@ -194,7 +151,7 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
     processes[index].state = background ? Background : Foreground;
 #if defined(TSH_RACE_PROTECTED) && !TSH_RACE_PROTECTED
     if (background)
-        check(sigprocmask(SIG_BLOCK, &childSignal, nullptr), "sigprocmask");
+        signals::setChildMask(SIG_BLOCK);
 #endif
     if (background)
         std::cout << '[' << index + 1 << "] " << pid << std::endl;
@@ -203,7 +160,7 @@ void launch(std::vector<char*>& argv, const std::string& command, bool backgroun
 }
 
 void list() {
-    SignalGuard guard;
+    signals::Guard guard;
 #ifdef TSH_RACE_PROTECTED
     for (int i = 0; i < earlyCount; ++i)
         std::cout << "early-reap " << earlyPids[i] << '\n';
@@ -223,7 +180,7 @@ void resume(const std::string& target, bool background) {
         std::cerr << "tsh: invalid job id: " << target << '\n';
         return;
     }
-    SignalGuard guard;
+    signals::Guard guard;
     for (int i = 0; i < capacity; ++i) {
         auto& job = processes[i];
         if (!job.pid || (byJid ? i + 1 : job.pid) != id)
@@ -245,7 +202,7 @@ void resume(const std::string& target, bool background) {
 }
 
 void shutdown() {
-    SignalGuard guard;
+    signals::Guard guard;
     for (const auto& job : processes) {
         if (!job.pid)
             continue;
