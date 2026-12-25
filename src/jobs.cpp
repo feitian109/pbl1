@@ -103,7 +103,7 @@ void waitForeground(int index, const SignalGuard& guard) {
         std::perror("tsh: child setup");
         _exit(126);
     }
-    execve(argv[0], argv, environ);
+    execvp(argv[0], argv);
     const int code = errno == ENOENT ? 127 : 126;
     std::perror(argv[0]);
     _exit(code);

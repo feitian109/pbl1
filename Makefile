@@ -16,7 +16,9 @@ build/%.o: src/%.cpp
 -include $(OBJECTS:.o=.d)
 
 test: tsh
-	python3 tests/smoke.py
+	@mkdir -p build
+	@python3 tests/acceptance.py >build/acceptance.log 2>&1; \
+	result=$$?; cat build/acceptance.log; exit $$result
 
 clean:
 	rm -rf build tsh
