@@ -69,3 +69,27 @@ make experiment EXPERIMENT_ARGS='--rounds 30 --jobs 32 --delays 0 100 500 1000'
 结果目录不纳入 Git，也不会被 `make clean` 删除；交付时请单独保存所引用的完整目录。
 幽灵作业比例按残留条目数除以提交数计算，异常轮次则按至少出现一个残留的轮次计数。
 人工延迟只用于放大竞态窗口，不能据此估算正常运行时的发生概率。
+
+## 竞态实验统计与绘图
+
+只有绘图需要 uv。`make analyze` 根据 `experiments/plot/uv.lock` 在 `experiments/plot/.venv` 中配置 Matplotlib 环境。
+验收测试和竞态实验仍只使用 Python 3 标准库。
+
+```sh
+make experiment EXPERIMENT_ARGS='--rounds 30 --jobs 16 --delays 0 100 200 250 275 300 325 350 375 400 425 450 475 500 600 750 1000'
+make analyze
+# 如需重绘指定批次，将 TIMESTAMP 替换为 make experiment 输出的时间戳：
+make analyze RESULTS=experiments/results/TIMESTAMP
+```
+
+分析脚本默认读取时间戳最新的实验目录中的 `runs.csv`，检查轮次是否重复、两组轮次是否配对，以及每轮作业数是否一致。
+检查通过后，脚本在同一目录生成 `summary.csv`、`registration-race.svg` 和 `registration-race.png`。
+
+左图表示幽灵作业占全部提交作业的比例，右图表示至少出现一个幽灵作业的轮次占总轮次的比例。
+各数据点均为实测结果，连线仅用于展示变化趋势，不代表模型预测。
+
+![不同登记延迟下的幽灵作业比例与异常轮次比例](docs/figures/registration-race.svg)
+
+[统计数据](docs/figures/summary.csv)来自实验批次 `20261225-143439-162597`，共测试 17 种登记延迟。
+在 300 µs 延迟下，无保护版的 480 个作业中有 62 个幽灵作业（12.92%），分布在 30 轮中的 23 轮（76.67%）。
+保护版在全部 8,160 个作业中均未观察到幽灵作业。结果仅反映本机和本次负载下的表现，不能据此推断通用的延迟阈值。

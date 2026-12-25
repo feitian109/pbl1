@@ -15,7 +15,7 @@ build/%.o: src/%.cpp
 
 -include $(OBJECTS:.o=.d)
 
-.PHONY: experiment experiment-bins
+.PHONY: experiment experiment-bins analyze
 experiment-bins: build/tsh-safe build/tsh-unsafe
 
 build/tsh-safe: PROTECTED := 1
@@ -26,6 +26,9 @@ build/tsh-safe build/tsh-unsafe: src/jobs.cpp src/jobs.hpp build/main.o Makefile
 
 experiment: experiment-bins
 	python3 experiments/run.py $(EXPERIMENT_ARGS)
+
+analyze:
+	uv run --project experiments/plot --locked python experiments/plot/analyze.py $(if $(RESULTS),"$(RESULTS)")
 
 test: tsh
 	@mkdir -p build
