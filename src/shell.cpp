@@ -36,6 +36,7 @@ bool evaluate(std::string line) {
         }
     } else {
         std::vector<char*> argv;
+        argv.reserve(words.size() + 1);
         for (auto& word : words)
             argv.push_back(word.data());
         argv.push_back(nullptr);

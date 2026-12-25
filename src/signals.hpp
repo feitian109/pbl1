@@ -1,4 +1,6 @@
-#pragma once
+#ifndef TSH_SIGNALS_HPP
+#define TSH_SIGNALS_HPP
+
 #include <csignal>
 
 namespace signals {
@@ -16,3 +18,5 @@ struct Guard {
 void setChildMask(int how);
 #endif
 } // namespace signals
+
+#endif // TSH_SIGNALS_HPP

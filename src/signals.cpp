@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <sys/wait.h>
-#include <unistd.h>
 
 namespace signals {
 namespace {
@@ -23,8 +22,8 @@ void handleSignal(int signal) {
     if (signal == SIGCHLD) {
         // Standard signals can coalesce, so drain every available status.
         for (;;) {
-            int status;
-            const pid_t pid = waitpid(-1, &status, WNOHANG | WUNTRACED | WCONTINUED);
+            jobs::WaitStatus status;
+            const pid_t pid = waitpid(-1, &status.value, WNOHANG | WUNTRACED | WCONTINUED);
             if (pid < 0 && errno == EINTR)
                 continue;
             if (pid <= 0)

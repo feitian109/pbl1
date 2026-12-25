@@ -1,4 +1,5 @@
-#pragma once
+#ifndef TSH_JOBS_HPP
+#define TSH_JOBS_HPP
 
 #include <string>
 #include <sys/types.h>
@@ -12,6 +13,11 @@ void resume(const std::string& target, bool background);
 void shutdown();
 
 // Signal-handler entry points: scalar table access only, no allocation or I/O.
-void recordStatus(pid_t pid, int status) noexcept;
+struct WaitStatus {
+    int value;
+};
+void recordStatus(pid_t pid, WaitStatus status) noexcept;
 pid_t foregroundGroup() noexcept;
 } // namespace jobs
+
+#endif // TSH_JOBS_HPP

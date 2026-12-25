@@ -5,11 +5,14 @@
 #include <charconv>
 #include <csignal>
 #include <cstdio>
-#include <cstdlib>
-#include <ctime>
 #include <iostream>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef TSH_RACE_PROTECTED
+#include <cstdlib>
+#include <time.h>
+#endif
 
 namespace jobs {
 namespace {
@@ -87,7 +90,8 @@ void initialize() {
     signals::initialize();
 }
 
-void recordStatus(pid_t pid, int status) noexcept {
+void recordStatus(pid_t pid, WaitStatus result) noexcept {
+    const int status = result.value;
     int index = 0;
     while (index < capacity && processes[index].pid != pid)
         ++index;
